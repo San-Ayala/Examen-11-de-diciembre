@@ -1,7 +1,10 @@
-
+from models.personaModel import Persona
+from database import db
+import secrets
 from flask import Blueprint, request, jsonify
 from controllers.usuarioController import UsuarioController
-from flask_jwt_extended import create_access_token
+from flask_jwt_extended import create_access_token, jwt_required, get_jwt_identity
+from models.usuarioModel import Usuario
 
 usuarioRuta = Blueprint('usuarioRuta', __name__)
 
@@ -18,6 +21,7 @@ def registrarUsuario():
     resultado, status_code = UsuarioController.registrarUsuario(data, fileFoto)
 
     return jsonify(resultado), status_code
+
 
 @usuarioRuta.route('/api/auth/login', methods=['POST'])
 def login():
@@ -42,7 +46,6 @@ def login():
 
     usuario = resultado
 
-    # Crear token de acceso
     tokenAcceso = create_access_token(
         identity=str(usuario.idUsuario)
     )
@@ -52,3 +55,43 @@ def login():
         "tokenAcceso": tokenAcceso,
         "usuario": usuario.toDict()
     }), 200
+
+
+# Recuperar contraseña
+@usuarioRuta.route('/api/auth/recuperar', methods=['POST'])
+def recuperarPassword():
+
+    data = request.get_json() or {}
+    correo = data.get('correo')
+
+    if not correo:
+        return jsonify({"error": "Ingrese el correo"}), 400
+
+    persona = Persona.query.filter_by(correo=correo).first()
+
+    if persona and persona.usuarios:
+        usuario = persona.usuarios
+        password = secrets.token_urlsafe(12)
+
+        if UsuarioController.enviarCredencialesAlCorreo(
+            correo, usuario.username, password
+        ):
+            usuario.setPassword(password)
+            db.session.commit()
+
+    return jsonify({
+        "mensaje": "Si el correo existe, recibirá una contraseña temporal"
+    }), 200
+
+# Consultar tipo de usuario
+@usuarioRuta.route('/api/auth/tipo', methods=['GET'])
+@jwt_required()
+def consultarTipo():
+
+    idUsuario = int(get_jwt_identity())
+    usuario = db.session.get(Usuario, idUsuario)
+
+    if not usuario:
+        return jsonify({"error": "Usuario no encontrado"}), 404
+
+    return jsonify({"tipo": usuario.tipo}), 200
